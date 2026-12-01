@@ -41,6 +41,9 @@ add_executable(ECE-3162
     src/lsm6dsox_reg.c
     src/motor.cpp
     src/quadrature_encoder_substep.c
+    src/pid.cpp
+    src/odometry.cpp
+    src/purepursuit.cpp
 )
 
 pico_set_program_name(ECE-3162 "ECE-3162")
