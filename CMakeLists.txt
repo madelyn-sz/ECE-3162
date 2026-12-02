@@ -44,6 +44,7 @@ add_executable(ECE-3162
     src/pid.cpp
     src/odometry.cpp
     src/purepursuit.cpp
+    src/feedforward.cpp
 )
 
 pico_set_program_name(ECE-3162 "ECE-3162")

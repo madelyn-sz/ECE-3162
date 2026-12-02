@@ -41,21 +41,20 @@ struct Positions {
     float right;
 };
 
-constexpr i2c_inst_t* I2C_IMU_INST = i2c0;
+constexpr i2c_inst_t* I2C_IMU_INST = i2c1;
 constexpr uint8_t I2C_IMU_ADDRESS = 0x6A;
-constexpr uint8_t I2C_IMU_SDA = 16;
-constexpr uint8_t I2C_IMU_SCL = 17;
 
-constexpr uint8_t GPIO_DRIVER_MODE_PIN = 15;
+constexpr uint8_t I2C_IMU_SCL = 27;
+constexpr uint8_t I2C_IMU_SDA = 26;
 
-constexpr uint8_t GPIO_DRIVER_ENABLE_A_PIN = 20;
-constexpr uint8_t GPIO_DRIVER_PHASE_A_PIN = 21;
+constexpr uint8_t GPIO_DRIVER_PHASE_A_PIN = 18;
+constexpr uint8_t GPIO_DRIVER_ENABLE_A_PIN = 19;
 
-constexpr uint8_t GPIO_DRIVER_ENABLE_B_PIN = 18;
-constexpr uint8_t GPIO_DRIVER_PHASE_B_PIN = 19;
+constexpr uint8_t GPIO_DRIVER_PHASE_B_PIN = 20;
+constexpr uint8_t GPIO_DRIVER_ENABLE_B_PIN = 21;
 
-constexpr uint8_t GPIO_HALL_A_CH_A_PIN = 12; // CH_B after on GPIO 13
-constexpr uint8_t GPIO_HALL_B_CH_A_PIN = 10; // CH_B after on GPIO 11
+constexpr uint8_t GPIO_HALL_A_CH_A_PIN = 2; // CH_B after on GPIO 3
+constexpr uint8_t GPIO_HALL_B_CH_A_PIN = 4; // CH_B after on GPIO 5
 
 auto motor_left = Motor(GPIO_DRIVER_PHASE_A_PIN, GPIO_DRIVER_ENABLE_A_PIN, GPIO_HALL_A_CH_A_PIN, 0.06);
 auto motor_right = Motor(GPIO_DRIVER_PHASE_B_PIN, GPIO_DRIVER_ENABLE_B_PIN, GPIO_HALL_B_CH_A_PIN, 0.06);
@@ -68,6 +67,8 @@ auto imu = Imu({
     .i2c_sda_pin = I2C_IMU_SDA,
     .i2c_scl_pin = I2C_IMU_SCL
 });
+
+std::vector<Log> logs;
 
 std::vector<Point> load_waypoints() {
     std::vector<Point> waypoints;
@@ -91,13 +92,15 @@ std::vector<Point> load_waypoints() {
     return waypoints;
 }
 
-void old_purepursuit(void)
+void follow_path(void)
 {
     Odometry odometry = Odometry(&motor_left, &motor_right, &imu);
 
+    // needs to be characterized
     Feedforward ff_left = Feedforward(0.150029104582, 1.25296477627);
     Feedforward ff_right = Feedforward(0.0896173220506, 1.28929845446);
 
+    // may need to be tuned, likely similar to old
     Pid pid_left = Pid(3, 0, 0);
     Pid pid_right = Pid(3, 0, 0);
     Pid pid_angular = Pid(0.01, 0, 0);
@@ -107,8 +110,7 @@ void old_purepursuit(void)
     auto waypoints = load_waypoints();
     PurePursuit pursuit_controller = PurePursuit(0.2, 0.155, 0.5, 0.1, waypoints);
 
-    //wait_for_button();
-    sleep_ms(500);
+    sleep_ms(2000); // needs to be long enough to unplug and set robot down
 
     motor_left.tare();
     motor_right.tare();
@@ -118,7 +120,7 @@ void old_purepursuit(void)
     absolute_time_t start_time = get_absolute_time();
     absolute_time_t last_time = start_time;
 
-    //logs.reserve(2048);
+    logs.reserve(2048);
 
     while (true) {
         float left_position = motor_left.get_position();
@@ -160,16 +162,15 @@ void old_purepursuit(void)
         motor_left.set_pwm(cmd_left);
         motor_right.set_pwm(cmd_right);
 
-        /*
+
         if (delta_ms > 20) {
             if (logs.size() < 2048) {
                 logs.push_back(Log(robot_pose, goal_point));
             }
             last_time = current_time;
         }
-        */
         
-        sleep_ms(4);
+        sleep_ms(5);
     }
 
     motor_left.set_pwm(0);
@@ -183,17 +184,44 @@ void old_purepursuit(void)
     }
 
     
-    /*
     printf("Target:\r\n");
     for(auto log : logs) {
         printf("%f, %f\r\n", log.goal_point.x, log.goal_point.y);
     }
 
-    printf("True:\r\n");
+    printf("Measured:\r\n");
     for(auto log : logs) {
         printf("%f, %f, %f\r\n", log.robot_pose.x, log.robot_pose.y, log.robot_pose.theta * (180.0/M_PI));
     }
-    */
+    
+}
+
+void test_pcb() {
+    motor_left.set_pwm(1);
+
+    for(int i = 0; i < 1000; i+=5) {
+        motor_left.encoder_update();
+        printf("x_l: %f, v_l: %f\n", motor_left.get_position(), motor_left.get_velocity());
+        sleep_ms(5);
+    }
+
+    motor_left.set_pwm(0);
+
+    motor_right.set_pwm(1);
+
+    for(int i = 0; i < 1000; i+=5) {
+        motor_right.encoder_update();
+        printf("x_r: %f, v_r: %f\n", motor_right.get_position(), motor_right.get_velocity());
+        sleep_ms(5);
+    }
+
+    motor_right.set_pwm(0);
+
+    for(int i = 0; i < 1000; i+=5) {
+        imu.imu_update();
+        printf("theta: %f\n", imu.get_rotation());
+        sleep_ms(5);
+    }
 }
 
 int main()
@@ -205,19 +233,12 @@ int main()
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
     gpio_put(PICO_DEFAULT_LED_PIN, true);
 
-    // set DRV8835 MODE high (PHASE/ENABLE)
-    gpio_init(GPIO_DRIVER_MODE_PIN);
-    gpio_set_dir(GPIO_DRIVER_MODE_PIN, GPIO_OUT);
-    gpio_put(GPIO_DRIVER_MODE_PIN, true);
-
     while(!stdio_usb_connected()) {
         sleep_ms(100);
     }
     
     printf("System Clock Frequency is %d Hz\n", clock_get_hz(clk_sys));
     printf("USB Clock Frequency is %d Hz\n", clock_get_hz(clk_usb));
-
-    
 
     motor_left.initialize();
     motor_right.initialize();
@@ -227,22 +248,8 @@ int main()
     motor_right.set_calibration(51, 96, 205);
     
     imu.initialize();
-
-    motor_left.set_pwm(1);
-    motor_right.set_pwm(1);
-
-    for(int i = 0; i < 100; i++) {
-        printf("Left position (m): %f, Right position (m): %f, Heading (deg): %f\n", motor_left.get_position(), motor_right.get_position(), imu.get_rotation());
-        motor_left.encoder_update();
-        motor_right.encoder_update();
-        imu.imu_update();
-        sleep_ms(100);
-    }
-
-    motor_left.set_pwm(0);
-    motor_right.set_pwm(0);
-
-    while (true) {
-        sleep_ms(100);
-    }
+    //follow_path();
+    test_pcb();
+    
+    return 0;
 }
