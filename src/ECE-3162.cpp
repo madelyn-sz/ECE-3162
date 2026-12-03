@@ -56,8 +56,8 @@ constexpr uint8_t GPIO_DRIVER_ENABLE_B_PIN = 21;
 constexpr uint8_t GPIO_HALL_A_CH_A_PIN = 2; // CH_B after on GPIO 3
 constexpr uint8_t GPIO_HALL_B_CH_A_PIN = 4; // CH_B after on GPIO 5
 
-auto motor_left = Motor(GPIO_DRIVER_PHASE_A_PIN, GPIO_DRIVER_ENABLE_A_PIN, GPIO_HALL_A_CH_A_PIN, 0.06);
-auto motor_right = Motor(GPIO_DRIVER_PHASE_B_PIN, GPIO_DRIVER_ENABLE_B_PIN, GPIO_HALL_B_CH_A_PIN, 0.06);
+auto motor_right = Motor(GPIO_DRIVER_PHASE_A_PIN, GPIO_DRIVER_ENABLE_A_PIN, GPIO_HALL_A_CH_A_PIN, 0.06, false);
+auto motor_left = Motor(GPIO_DRIVER_PHASE_B_PIN, GPIO_DRIVER_ENABLE_B_PIN, GPIO_HALL_B_CH_A_PIN, 0.06, true);
 
 auto imu = Imu({
     .i2c_baud = 400*1000, // 400 kHz
@@ -196,32 +196,29 @@ void follow_path(void)
     
 }
 
-void test_pcb() {
-    motor_left.set_pwm(1);
+float buf_accel_x[100];
+float buf_accel_z[100];
 
-    for(int i = 0; i < 1000; i+=5) {
-        motor_left.encoder_update();
-        printf("x_l: %f, v_l: %f\n", motor_left.get_position(), motor_left.get_velocity());
-        sleep_ms(5);
-    }
-
-    motor_left.set_pwm(0);
-
-    motor_right.set_pwm(1);
-
-    for(int i = 0; i < 1000; i+=5) {
-        motor_right.encoder_update();
-        printf("x_r: %f, v_r: %f\n", motor_right.get_position(), motor_right.get_velocity());
-        sleep_ms(5);
-    }
-
-    motor_right.set_pwm(0);
-
-    for(int i = 0; i < 1000; i+=5) {
+void estimate_pitch() {
+    for(int i = 0; i < 100; i++) {
         imu.imu_update();
-        printf("theta: %f\n", imu.get_rotation());
-        sleep_ms(5);
+        buf_accel_x[i] = imu.get_accel_x();
+        buf_accel_z[i] = imu.get_accel_z();
+        sleep_ms(20);
     }
+
+    float avg_accel_x = 0;
+    float avg_accel_z = 0;
+
+    for(int i = 0; i< 100; i++) {
+        avg_accel_x+=buf_accel_x[i];
+        avg_accel_z+=buf_accel_z[i];
+    }
+
+    avg_accel_x = avg_accel_x / 100 / 1000;
+    avg_accel_z = avg_accel_z / 100 / 1000;
+
+    printf("Pitch estimate: %f\n", std::atan2(-avg_accel_x, avg_accel_z) * 180.0f / M_PI);
 }
 
 int main()
@@ -233,10 +230,6 @@ int main()
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
     gpio_put(PICO_DEFAULT_LED_PIN, true);
 
-    while(!stdio_usb_connected()) {
-        sleep_ms(100);
-    }
-    
     printf("System Clock Frequency is %d Hz\n", clock_get_hz(clk_sys));
     printf("USB Clock Frequency is %d Hz\n", clock_get_hz(clk_usb));
 
@@ -248,8 +241,16 @@ int main()
     motor_right.set_calibration(51, 96, 205);
     
     imu.initialize();
+    //imu.calibrate();
     //follow_path();
-    test_pcb();
+    
+    motor_left.set_pwm(1);
+    sleep_ms(2000);
+    motor_left.set_pwm(0);
+
+    motor_right.set_pwm(1);
+    sleep_ms(2000);
+    motor_right.set_pwm(0);
     
     return 0;
 }

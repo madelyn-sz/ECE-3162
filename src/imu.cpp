@@ -139,6 +139,7 @@ void Imu::initialize() {
 
     // configure FIFO queue
     lsm6dsox_fifo_gy_batch_set(&ctx, LSM6DSOX_GY_BATCHED_AT_104Hz);
+    lsm6dsox_fifo_xl_batch_set(&ctx, LSM6DSOX_XL_BATCHED_AT_104Hz);
     lsm6dsox_fifo_mode_set(&ctx, LSM6DSOX_STREAM_MODE);
 
     initialized = true;
@@ -264,4 +265,16 @@ float Imu::get_rotation(bool radians) {
     } else {
         return running_z_rotation;
     }
+}
+
+float Imu::get_accel_z() {
+    return accel_z;
+}
+
+float Imu::get_accel_x() {
+    return accel_x;
+}
+
+float Imu::get_gryo_z() {
+    return gyro_z;
 }

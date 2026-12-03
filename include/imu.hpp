@@ -46,5 +46,9 @@ public:
     float get_rotation(bool radians = false);
     float get_velocity(bool radians = false);
 
+    float get_accel_z();
+    float get_accel_x();
+    float get_gryo_z();
+
     Imu(const Config& config);
 };

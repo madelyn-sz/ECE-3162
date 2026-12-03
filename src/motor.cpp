@@ -52,7 +52,7 @@ void Motor::set_pwm(float value) {
     bool forward = value >= 0;
     uint16_t level = static_cast<uint16_t>(std::abs(value) * 65534);
 
-    gpio_put(phase_pin, !forward);
+    gpio_put(phase_pin, !forward ^ reverse);
     pwm_set_gpio_level(enable_pin, level);
 }
 
@@ -60,8 +60,9 @@ Motor::Motor(
     uint8_t phase_pin, 
     uint8_t enable_pin, 
     uint8_t encoder_pin,
-    float wheel_diameter
-) : phase_pin(phase_pin), enable_pin(enable_pin), encoder_pin(encoder_pin), wheel_diameter(wheel_diameter) {
+    float wheel_diameter,
+    bool reverse
+) : phase_pin(phase_pin), enable_pin(enable_pin), encoder_pin(encoder_pin), wheel_diameter(wheel_diameter), reverse(reverse) {
 
 }
 
