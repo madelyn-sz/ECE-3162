@@ -3,10 +3,6 @@
 #include <cstdio>
 #include <algorithm>
 
-Point::Point(float x, float y, float s, float k) : x(x), y(y), s(s), k(k) {
-
-}
-
 Command::Command(float left_velocity, float right_velocity) : left_velocity(left_velocity), right_velocity(right_velocity) {
 
 }
@@ -16,7 +12,7 @@ PurePursuit::PurePursuit(
     float track_width, 
     float max_velocity, 
     float velocity_scaling,
-    std::vector<Point> path_points
+    std::span<const Point> path_points
 ) : lookahead_radius(lookahead_radius),
     track_width(track_width),
     max_velocity(max_velocity),
@@ -41,13 +37,9 @@ std::optional<Point> PurePursuit::calculate_path_intersection(Pose robot_positio
 
     float x_0 = segment_start.x;
     float y_0 = segment_start.y;
-    float s_0 = segment_start.s;
-    float k_0 = segment_start.k;
 
     float x_1 = segment_end.x;
     float y_1 = segment_end.y;
-    float s_1 = segment_end.s;
-    float k_1 = segment_end.k;
 
     float dx = x_1 - x_0;
     float dy = y_1 - y_0;
@@ -59,50 +51,23 @@ std::optional<Point> PurePursuit::calculate_path_intersection(Pose robot_positio
 
     double discriminant = std::pow(b, 2) - 4 * a * c;
 
-    if (std::abs(discriminant) < 1e-6) {
-        // Tangent intersection
-        double t = -b / (2 * a);
+    if (a < 1e-12 || discriminant < 0) return std::nullopt;
 
-        // linearly interpolate arc length and curvature
-        float s_t_0 = s_0 + (s_1 - s_0) * t;
-        float k_t_0 = k_0 + (k_1 - k_0) * t;
-        
-        std::optional<Point> p_intersect = Point(x_0 + t*dx, y_0 + t*dy, s_t_0, k_t_0);
-        bool valid = is_valid_t(t);
-        return valid ? p_intersect : std::nullopt;
-    } else if (discriminant > 0) {
-        // Secant intersection
-        double t_0 = (-b + std::sqrt(discriminant)) / (2 * a);
-        double t_1 = (-b - std::sqrt(discriminant)) / (2 * a);
-        
-        // t values outside of [0, 1] lie along the infinite line 
-        // defined by the two points, but not actually between them
-        bool valid_0 = is_valid_t(t_0);
-        bool valid_1 = is_valid_t(t_1);
+    // Secant intersection
+    double t_0 = (-b + std::sqrt(discriminant)) / (2 * a);
+    double t_1 = (-b - std::sqrt(discriminant)) / (2 * a);
+    
+    // t values outside of [0, 1] lie along the infinite line 
+    // defined by the two points, but not actually between them
+    bool valid_0 = is_valid_t(t_0);
+    bool valid_1 = is_valid_t(t_1);
 
-        // linearly interpolate arc length and curvature
-        float s_t_0 = s_0 + (s_1 - s_0) * t_0;
-        float s_t_1 = s_0 + (s_1 - s_0) * t_1;
-        float k_t_0 = k_0 + (k_1 - k_0) * t_0;
-        float k_t_1 = k_0 + (k_1 - k_0) * t_1;
+    std::optional<Point> p_intersect_0 = Point(x_0 + t_0*dx, y_0 + t_0*dy);
+    std::optional<Point> p_intersect_1 = Point(x_0 + t_1*dx, y_0 + t_1*dy);
 
-        std::optional<Point> p_intersect_0 = Point(x_0 + t_0*dx, y_0 + t_0*dy, s_t_0, k_t_0);
-        std::optional<Point> p_intersect_1 = Point(x_0 + t_1*dx, y_0 + t_1*dy, s_t_1, k_t_1);
-
-        if (valid_0 && valid_1) {
-            // A higher t means we are further along the line segment, prefer points closer to the end of the path
-            return t_0 > t_1 ? p_intersect_0 : p_intersect_1;
-        } else if (valid_0) {
-            return p_intersect_0;
-        } else if (valid_1) {
-            return p_intersect_1;
-        } else {
-            return std::nullopt;
-        }
-    } else {
-        // No intersection
-        return std::nullopt;
-    }
+    if (is_valid_t(t_0)) return Point(x_0 + t_0*dx, y_0 + t_0*dy);
+    if (is_valid_t(t_1)) return Point(x_0 + t_1*dx, y_0 + t_1*dy);
+    return std::nullopt;
 }
 
 Point PurePursuit::search_for_goal(Pose robot_position) {
@@ -131,9 +96,14 @@ Point PurePursuit::search_for_goal(Pose robot_position) {
 
             if (p_intersect_wrapped) {
                 Point p_intersect = *p_intersect_wrapped;
-                // Only accept if this point is further along the path than our current progress
-                if (p_intersect.s > path_points[last_found_index].s) {
-                    last_found_index = i;
+                
+                double d_intersect = std::hypot(p_intersect.x - p_1.x, p_intersect.y - p_1.y);
+                double d_robot = std::hypot(robot_position.x - p_1.x, robot_position.y - p_1.y);
+
+                bool is_forward = (static_cast<int>(i) > last_found_index) || (d_intersect < d_robot);
+
+                if (is_forward) {
+                    last_found_index = static_cast<int>(i);
                     goal_position = p_intersect;
                     break;
                 }

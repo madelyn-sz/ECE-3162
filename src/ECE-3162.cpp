@@ -19,6 +19,7 @@
 #include "odometry.hpp"
 #include "purepursuit.hpp"
 #include "feedforward.hpp"
+#include "path.h"
 
 struct Datapoint {
     float command;
@@ -68,49 +69,20 @@ auto imu = Imu({
     .i2c_scl_pin = I2C_IMU_SCL
 });
 
-std::vector<Log> logs;
-
-std::vector<Point> load_waypoints() {
-    std::vector<Point> waypoints;
-
-    while (true) {
-        float x;
-        float y;
-        float s;
-        float k;
-
-        if (scanf("%f,%f,%f,%f;", &x, &y, &s, &k) != 4) {
-            break;
-        };
-
-        Point p = Point(x,y, s, k);
-
-        waypoints.push_back(p);
-    }
-
-    printf("loaded waypoints\n");
-    return waypoints;
-}
+//std::vector<Log> logs;
 
 void follow_path(void)
 {
     Odometry odometry = Odometry(&motor_left, &motor_right, &imu);
 
-    // needs to be characterized
-    Feedforward ff_left = Feedforward(0.150029104582, 1.25296477627);
-    Feedforward ff_right = Feedforward(0.0896173220506, 1.28929845446);
+    Feedforward ff_left = Feedforward(0.120602044682, 1.41619489674);
+    Feedforward ff_right = Feedforward(0.121073160144, 1.41338118638);
 
     // may need to be tuned, likely similar to old
-    Pid pid_left = Pid(3, 0, 0);
-    Pid pid_right = Pid(3, 0, 0);
-    Pid pid_angular = Pid(0.01, 0, 0);
+    Pid pid_left = Pid(2, 0, 0);
+    Pid pid_right = Pid(2, 0, 0);
 
-    sleep_ms(500);
-
-    auto waypoints = load_waypoints();
-    PurePursuit pursuit_controller = PurePursuit(0.2, 0.155, 0.5, 0.1, waypoints);
-
-    sleep_ms(2000); // needs to be long enough to unplug and set robot down
+    PurePursuit pursuit_controller = PurePursuit(0.2, 0.155, 0.5, 0.1, path);
 
     motor_left.tare();
     motor_right.tare();
@@ -120,7 +92,7 @@ void follow_path(void)
     absolute_time_t start_time = get_absolute_time();
     absolute_time_t last_time = start_time;
 
-    logs.reserve(2048);
+    //logs.reserve(2048);
 
     while (true) {
         float left_position = motor_left.get_position();
@@ -164,9 +136,9 @@ void follow_path(void)
 
 
         if (delta_ms > 20) {
-            if (logs.size() < 2048) {
+            /*if (logs.size() < 2048) {
                 logs.push_back(Log(robot_pose, goal_point));
-            }
+            }*/
             last_time = current_time;
         }
         
@@ -183,7 +155,7 @@ void follow_path(void)
         sleep_ms(500);
     }
 
-    
+    /*
     printf("Target:\r\n");
     for(auto log : logs) {
         printf("%f, %f\r\n", log.goal_point.x, log.goal_point.y);
@@ -193,7 +165,7 @@ void follow_path(void)
     for(auto log : logs) {
         printf("%f, %f, %f\r\n", log.robot_pose.x, log.robot_pose.y, log.robot_pose.theta * (180.0/M_PI));
     }
-    
+    */
 }
 
 float buf_accel_x[100];
@@ -221,6 +193,52 @@ void estimate_pitch() {
     printf("Pitch estimate: %f\n", std::atan2(-avg_accel_x, avg_accel_z) * 180.0f / M_PI);
 }
 
+Datapoint drivetrain_data[10];
+
+void characterize_drivetrain() {
+    for(int i = 1; i < 11; i++) {
+        float pwm = i/10.0f;
+
+        motor_left.set_pwm(pwm);
+        motor_right.set_pwm(pwm);
+
+        for(int j = 0; j < 50; j++) {
+            sleep_ms(10);
+        }
+        
+        float left_velocity = 0;
+        float right_velocity = 0;
+
+        for(int j = 0; j < 150; j++) {
+            motor_left.encoder_update();
+            motor_right.encoder_update();
+            left_velocity += motor_left.get_velocity() / 150.0f;
+            right_velocity += motor_right.get_velocity() / 150.0f;
+            sleep_ms(10);
+        }
+
+        motor_left.set_pwm(0);
+        motor_right.set_pwm(0);
+
+        drivetrain_data[i - 1] = Datapoint{
+            .command = pwm,
+            .left = left_velocity,
+            .right = right_velocity
+        };
+
+
+        sleep_ms(5000);
+    }
+
+    while (!stdio_usb_connected()) {
+        sleep_ms(100);
+    }
+
+    for(auto point : drivetrain_data) {
+        printf("%f,%f,%f\n", point.command, point.left, point.right);
+    }
+}
+
 int main()
 {
     stdio_init_all();
@@ -241,16 +259,12 @@ int main()
     motor_right.set_calibration(51, 96, 205);
     
     imu.initialize();
-    //imu.calibrate();
-    //follow_path();
-    
-    motor_left.set_pwm(1);
-    sleep_ms(2000);
-    motor_left.set_pwm(0);
+    imu.calibrate();
 
-    motor_right.set_pwm(1);
-    sleep_ms(2000);
-    motor_right.set_pwm(0);
-    
+    motor_left.tare();
+    motor_right.tare();
+
+    follow_path();
+
     return 0;
 }

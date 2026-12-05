@@ -4,7 +4,7 @@
 #include "quadrature_encoder_substep.h"
 #include "quadrature_encoder_substep.pio.h"
 
-constexpr uint16_t PWM_WRAP = 65534;
+constexpr uint16_t PWM_WRAP = 6249;
 constexpr uint16_t ENCODER_RESOLUTION = 585;
 constexpr uint16_t SUBSTEPS_PER_STEP = 64;
 
